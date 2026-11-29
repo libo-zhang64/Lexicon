@@ -197,7 +197,8 @@ object CuratedQuizGenerator {
             }
 
             QuizQuestionType.REGISTER -> {
-                val scenarioHint = target.nuanceSummary.ifBlank { target.definition }
+                val cleanDef = target.definition.trim().trimEnd('.')
+                val regLabel = target.register.label.lowercase(Locale.US)
                 val optionEntries = (distractors + target).shuffled()
                 val correctIndex = optionEntries.indexOfFirst { it.id == target.id }.coerceAtLeast(0)
                 QuizQuestion(
@@ -206,11 +207,11 @@ object CuratedQuizGenerator {
                     phraseTerm = target.term,
                     category = target.category,
                     questionType = QuizQuestionType.REGISTER,
-                    prompt = "Select the expression that best matches this ${target.register.label.lowercase(Locale.US)} nuance:",
-                    contextSnippet = "\"$scenarioHint\"",
+                    prompt = "Which $regLabel expression means:",
+                    contextSnippet = "\"$cleanDef.\"",
                     options = optionEntries.map { it.term },
                     correctIndex = correctIndex,
-                    explanation = "'${target.term}' (${target.register.label} • ${target.cefrLevel.name}): ${target.usageNotes.firstOrNull() ?: target.definition}",
+                    explanation = "'${target.term}' (${target.register.label} • ${target.cefrLevel.name}) means: ${target.definition}",
                     isTransferQuestion = false
                 )
             }

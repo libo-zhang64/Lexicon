@@ -133,7 +133,7 @@ object AdaptivePathEngine {
             SkillMistakeArea(
                 questionType = QuizQuestionType.REGISTER,
                 missCount = registerMisses,
-                coachingTip = "Check formality & US workplace nuance notes before choosing between casual and executive phrasing."
+                coachingTip = "Match each expression's exact meaning alongside its tone and register."
             ),
             SkillMistakeArea(
                 questionType = QuizQuestionType.MEANING,

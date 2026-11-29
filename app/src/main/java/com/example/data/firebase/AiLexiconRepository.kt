@@ -281,7 +281,7 @@ class AiLexiconRepository {
             val prompt = """
                 Lexicon entry for American English expression: "$cleaned".
                 Be crisp and concise (1 short sentence per field).
-                In lineA/lineB, write a real everyday US conversation where speakerB uses "$cleaned" directly in a sentence about work, travel, food, or daily life—without mentioning words, phrases, or language.
+                In lineA/lineB, write a specific, concrete everyday US conversation where speakerB uses "$cleaned" directly in a real moment (work, travel, food, or daily life)—avoid generic filler like "what's the full story?", "fill me in", or "makes total sense", and never mention words or language.
             """.trimIndent()
 
             onProgress("Connecting to Gemini 3.8 Flash...", 0)
@@ -408,7 +408,10 @@ class AiLexiconRepository {
             val prompt = """
                 Create 5 concise B2-C2 American English multiple-choice questions.
                 $categoryClause $weakClause $topicClause
-                Mix CLOZE (use ________), REGISTER, and MEANING. Keep contexts brief (2 lines) and explanations 1 sentence.
+                Rules:
+                - Every question (CLOZE, REGISTER, MEANING) MUST directly test the actual meaning of the target word/phrase—NEVER give only a vague nuance, register, or category description (e.g., never "Core GRE word in commentary").
+                - For REGISTER questions, always provide the concrete meaning or a full 2-line conversation where only the target word's meaning fits.
+                - Mix CLOZE (use ________), REGISTER, and MEANING. Keep contexts brief (2 lines) and explanations 1 sentence.
             """.trimIndent()
 
             onProgress("Streaming personalized quiz...", 0)
@@ -460,10 +463,10 @@ class AiLexiconRepository {
                 - STRICT SENSE LOCK: Every dialogue, correct answer, and explanation MUST match the EXACT provided definition above—never a literal meaning or a different dictionary sense of a polysemous word (e.g. if "out of pocket" is defined as rude/inappropriate, do NOT test paying cash; if "flag" is defined as warning of a risk, do NOT test losing energy).
                 - Ensure the 3 wrong options are clearly distinct in meaning (never synonyms of the correct answer).
                 - Place each expression in a BRAND-NEW realistic everyday American conversation (commute, coffee shop, client call, dinner, book club, airport).
-                - Speakers must talk ONLY about the real-life situation—never comment on wording, phrasing, tone, or vocabulary. Good style example:
+                - Speakers must jump straight into a concrete real-life moment—never use generic filler like "what's the full story?", "thanks for filling me in", or "makes total sense", and never comment on wording, phrasing, tone, or vocabulary. Good style example:
                   Maya: "Traffic is backed up past the bridge."
                   Jordan: "Let's grab coffee until the rush starts to ________."
-                - Mix CLOZE (blank out the target word with ________), REGISTER, and MEANING.
+                - Mix CLOZE (blank out the target word with ________), REGISTER, and MEANING. Every question MUST clearly test the word's actual meaning—never give only a generic nuance, register, or category note.
                 - Keep dialogue snippets to 2 crisp lines and explanations to 1 concise sentence.
                 - Set phraseTerm to the EXACT target expression from the list above.
             """.trimIndent()
@@ -572,7 +575,7 @@ class AiLexiconRepository {
             val prompt = """
                 Extract 5 to 6 of the strongest B2-C2/GRE words or phrases directly from the text below.
                 Focus: ${focus.promptHint}
-                Rules: Every term MUST appear in the text. Skip basic words. Keep every field crisp and concise (1 short sentence max). Write dialogueA/dialogueB as real everyday American speech about life or work where dialogueB uses the term directly without discussing language or phrasing.
+                Rules: Every term MUST appear in the text. Skip basic words. Keep every field crisp and concise (1 short sentence max). Write dialogueA/dialogueB as a concrete everyday American exchange where dialogueB uses the term directly—avoid generic filler like "what's the full story?" or "makes total sense", and never discuss language or phrasing.
 
                 TEXT:
                 $cleaned

@@ -352,4 +352,68 @@ class DomainUpgradesUnitTest {
             )
         }
     }
+
+    @Test
+    fun registerQuizzesAlwaysTestWordMeaningNotNuanceOnlyNotes() {
+        val apathy = CuratedCatalog.entries.first().copy(
+            id = "gre_apathy",
+            term = "apathy",
+            category = PhraseCategory.GRE_VOCAB,
+            definition = "Lack of interest, enthusiasm, or emotional concern.",
+            nuanceSummary = "Core GRE word in civic, sociological, and workplace commentary."
+        )
+        val pool = CuratedCatalog.entries + apathy
+        val miniQuiz = com.example.domain.CuratedQuizGenerator.buildSinglePhraseMiniQuiz(apathy, pool)
+        val registerQuestion = miniQuiz.first { it.questionType == com.example.data.model.QuizQuestionType.REGISTER }
+
+        assertTrue(
+            "REGISTER question must display the actual definition, got: ${registerQuestion.contextSnippet}",
+            registerQuestion.contextSnippet?.contains("Lack of interest, enthusiasm, or emotional concern") == true
+        )
+        assertFalse(
+            "REGISTER question must NEVER show only the generic nuance note",
+            registerQuestion.contextSnippet?.contains("Core GRE word in civic") == true
+        )
+    }
+
+    @Test
+    fun inRealConversationAvoidsFormulaicOpenersAndFillerClosers() {
+        val synth = com.example.data.catalog.NaturalDialogueSynthesizer
+        val bannedBoilerplate = listOf(
+            "what's the full story",
+            "thanks for filling me in",
+            "makes total sense",
+            "keep me posted",
+            "missed the first part",
+            "give me the short version",
+            "how did that actually go down",
+            "what's the latest update"
+        )
+
+        PhraseCategory.entries.forEachIndexed { idx, cat ->
+            val bespoke = synth.wrapBespokeExampleInDialogue(
+                category = cat,
+                exampleLine = "Low voter turnout reflected growing apathy toward repetitive campaign promises.",
+                hash = idx * 17 + 3,
+                definition = "Lack of interest, enthusiasm, or emotional concern."
+            )
+            assertEquals("Bespoke examples should stay crisp without fake filler turns", 1, bespoke.size)
+            val bespokeText = bespoke.joinToString(" ") { it.line }.lowercase()
+            bannedBoilerplate.forEach { phrase ->
+                assertFalse("Bespoke dialogue contained boilerplate '$phrase'", bespokeText.contains(phrase))
+            }
+
+            val compact = synth.buildNaturalLessonDialogue(
+                category = cat,
+                term = "apathy",
+                definition = "Lack of interest, enthusiasm, or emotional concern.",
+                hash = idx * 19 + 5
+            )
+            assertEquals("Compact dialogues should be crisp 2-turn exchanges without filler Turn 3", 2, compact.size)
+            val compactText = compact.joinToString(" ") { it.line }.lowercase()
+            bannedBoilerplate.forEach { phrase ->
+                assertFalse("Compact dialogue contained boilerplate '$phrase'", compactText.contains(phrase))
+            }
+        }
+    }
 }

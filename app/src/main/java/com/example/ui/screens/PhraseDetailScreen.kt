@@ -262,7 +262,7 @@ fun PhraseDetailScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             EditorialSectionHeader(
                                 eyebrow = "In Context",
-                                title = "Real-World American Dialogue"
+                                title = if (phrase.dialogue.size == 1) "In Real Use" else "Real-World American Dialogue"
                             )
                             EditorialCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
                                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {

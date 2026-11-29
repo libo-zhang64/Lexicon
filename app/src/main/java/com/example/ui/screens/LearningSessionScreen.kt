@@ -336,7 +336,7 @@ fun LearningSessionScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "IN REAL CONVERSATION",
+                                    text = if (currentPhrase.dialogue.size == 1) "IN REAL USE" else "IN REAL CONVERSATION",
                                     fontFamily = PhoneticMonoFamily,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary
@@ -354,7 +354,7 @@ fun LearningSessionScreen(
                                 currentPhrase.dialogue.forEachIndexed { idx, turn ->
                                     Surface(
                                         shape = RoundedCornerShape(12.dp),
-                                        color = if (idx % 2 == 1) {
+                                        color = if (currentPhrase.dialogue.size == 1 || idx % 2 == 1) {
                                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
                                         } else {
                                             MaterialTheme.colorScheme.surfaceContainerLow

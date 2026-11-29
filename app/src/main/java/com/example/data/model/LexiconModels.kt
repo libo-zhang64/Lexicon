@@ -126,7 +126,7 @@ enum class RecallRating(val label: String, val hint: String) {
 
 enum class QuizQuestionType(val label: String) {
     CLOZE("Context Cloze"),
-    REGISTER("Register & Nuance"),
+    REGISTER("Meaning & Register"),
     MEANING("Meaning & Synonyms");
 
     companion object {

@@ -504,8 +504,9 @@ object NaturalDialogueSynthesizer {
     }
 
     /**
-     * Wraps a hand-written bespoke example sentence in a natural 3-turn exchange whose
-     * opener and closing reaction match the example's polarity/domain without clashing.
+     * Preserves a hand-written bespoke example sentence directly as an authentic spoken quote
+     * without bolting on generic boilerplate openers ("what's the full story?") or filler closers
+     * ("makes total sense / thanks for filling me in").
      */
     fun wrapBespokeExampleInDialogue(
         category: PhraseCategory,
@@ -514,75 +515,15 @@ object NaturalDialogueSynthesizer {
         definition: String = ""
     ): List<DialogueTurn> {
         val speakers = if (category == PhraseCategory.WORKPLACE) workplaceSpeakers else everydaySpeakers
-        val (speakerA, speakerB) = speakers[hash % speakers.size]
-        val intent = SemanticIntentClassifier.classifySemanticIntent(category, "", "$definition $exampleLine")
-        val polarity = SemanticIntentClassifier.classifyPolarity(intent, "$definition $exampleLine")
-
-        val openers = when (category) {
-            PhraseCategory.WORKPLACE -> listOf(
-                "Quick check—where did things land on that?",
-                "Wait—what's the latest update before our afternoon sync?",
-                "Before we wrap up, how are we looking on that?",
-                "Did you get a chance to check in with the rest of the team?"
-            )
-            PhraseCategory.SLANG -> listOf(
-                "Wait, what's the story with that?",
-                "Be honest—what ended up happening?",
-                "Hold on, fill me in—what's the update?",
-                "Okay, spill—what's going on?"
-            )
-            PhraseCategory.IDIOM -> listOf(
-                "How are things shaking out over there?",
-                "Wait, what happened after you talked it through?",
-                "Sounds like a lot—how's it looking now?",
-                "So where do things stand?"
-            )
-            PhraseCategory.PHRASAL_VERB -> listOf(
-                "Hey, how did that end up shaking out?",
-                "Wait—what happened after you looked into it?",
-                "How did the rest of that go?",
-                "Any update on how that worked out?"
-            )
-            PhraseCategory.GRE_VOCAB -> listOf(
-                "Wait, what happened earlier? I missed the first part.",
-                "Seriously? Give me the short version.",
-                "How did that actually go down?",
-                "You mentioned that earlier—what's the full story?"
-            )
-        }
-
-        val reactions = when (polarity) {
-            Polarity.POSITIVE -> listOf(
-                "Love to hear that—definitely sounds like it paid off.",
-                "Nice! That worked out way better than expected.",
-                "Honestly, that's awesome. Glad it came together.",
-                "Good call—sounds like the right move all around."
-            )
-            Polarity.NEGATIVE -> listOf(
-                "Ugh, yeah—that's frustrating to deal with.",
-                "Oof, I don't blame you for feeling that way.",
-                "Yikes, good thing you spotted that early.",
-                "Yeah, that's rough. Hopefully it gets sorted out soon."
-            )
-            Polarity.NEUTRAL -> listOf(
-                "Makes total sense now that I hear the whole context.",
-                "Got it—thanks for filling me in.",
-                "Fair enough. Definitely keep me posted on how it goes.",
-                "Yeah, that tracks. Let me know what happens next."
-            )
-        }
-
-        return listOf(
-            DialogueTurn(speakerA, openers[hash % openers.size]),
-            DialogueTurn(speakerB, exampleLine),
-            DialogueTurn(speakerA, reactions[(hash / 5) % reactions.size])
-        )
+        val (speakerA, speakerB) = speakers[abs(hash) % speakers.size]
+        val speaker = if (abs(hash / 3) % 2 == 0) speakerA else speakerB
+        return listOf(DialogueTurn(speaker, exampleLine.trim()))
     }
 
     /**
-     * Builds a realistic 3-turn lesson dialogue for compact 5-column entries across ALL 5 categories.
-     * Routes by BOTH grammatical slot AND semantic intent/polarity so the conversation
-     * always reinforces the word's true meaning and never evokes a different word.
+     * Builds a crisp, natural 2-turn lesson conversation for compact 5-column entries across ALL 5 categories.
+     * Routes by BOTH grammatical slot AND semantic intent/polarity so the conversation always reinforces
+     * the word's true meaning—without generic filler openers or tacked-on closing lines.
      */
     fun buildNaturalLessonDialogue(
         category: PhraseCategory,
@@ -598,7 +539,7 @@ object NaturalDialogueSynthesizer {
         val spoken = SemanticIntentClassifier.inflectForSpeech(clean, secondPerson = true)
         val spokenThird = SemanticIntentClassifier.inflectForSpeech(clean, secondPerson = false)
         val speakers = if (category == PhraseCategory.WORKPLACE) workplaceSpeakers else everydaySpeakers
-        val (speakerA, speakerB) = speakers[hash % speakers.size]
+        val (speakerA, speakerB) = speakers[abs(hash) % speakers.size]
         val usesSecondPerson = spoken.lowercase(Locale.US).let { it.contains("your") || it.contains("yourself") }
 
         val vignettes = pickLessonVignettes(
@@ -612,11 +553,10 @@ object NaturalDialogueSynthesizer {
             usesSecondPerson = usesSecondPerson
         )
 
-        val (turn1, turn2, turn3) = vignettes[abs(hash) % vignettes.size]
+        val (turn1, turn2, _) = vignettes[abs(hash) % vignettes.size]
         return listOf(
             DialogueTurn(speakerA, turn1),
-            DialogueTurn(speakerB, turn2),
-            DialogueTurn(speakerA, turn3)
+            DialogueTurn(speakerB, turn2)
         )
     }
 
@@ -876,14 +816,14 @@ object NaturalDialogueSynthesizer {
                 )
                 else -> listOf(
                     Triple(
-                        "What's the plan for the rest of the afternoon?",
-                        "I need twenty minutes to $spoken a couple open items, then I'm free.",
-                        "Take your time—no rush at all."
+                        "Want to walk down to the coffee shop before the afternoon rush?",
+                        "Give me ten minutes to $spoken a couple open items at my desk, then I'm in.",
+                        ""
                     ),
                     Triple(
-                        "Wait, how did they handle that twist halfway through the project?",
-                        "They stepped back to $spoken the whole approach before committing any further.",
-                        "Makes sense—better to adjust early."
+                        "How did the team handle that surprise budget cut halfway through the quarter?",
+                        "They stepped back to $spoken the whole roadmap before committing any further.",
+                        ""
                     )
                 )
             }
