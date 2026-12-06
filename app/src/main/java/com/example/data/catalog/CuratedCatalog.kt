@@ -7,6 +7,7 @@ import com.example.data.model.PhraseEntry
 import com.example.data.model.PhraseRegister
 import com.example.data.model.PhraseSource
 import com.example.data.model.SynonymNuance
+import com.example.domain.SynonymContrastEngine
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
@@ -226,11 +227,14 @@ object CuratedCatalog {
         }
 
         val synonyms = synTerms.mapIndexed { idx, s ->
-            val contrast = when (idx) {
-                0 -> "Closest everyday substitute in ${register.label.lowercase(Locale.US)} American English."
-                1 -> "Slightly different rhythm or tone—great for avoiding repetition."
-                else -> "Useful related alternative depending on audience and emphasis."
-            }
+            val contrast = SynonymContrastEngine.summarizeCatalogNuance(
+                term = term,
+                category = category,
+                register = register,
+                definition = definition,
+                synonymTerm = s,
+                index = idx
+            )
             SynonymNuance(s, contrast)
         }
 

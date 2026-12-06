@@ -145,6 +145,44 @@ data class SynonymNuance(
     val nuanceDifference: String
 )
 
+enum class ContrastDimension(val label: String) {
+    SEMANTIC("Semantic"),
+    PRAGMATIC("Pragmatic"),
+    BOTH("Semantic & Pragmatic");
+
+    companion object {
+        fun fromRaw(raw: String?): ContrastDimension = when (raw?.trim()?.uppercase(Locale.US)) {
+            "SEMANTIC" -> SEMANTIC
+            "PRAGMATIC" -> PRAGMATIC
+            "BOTH", "SEMANTIC_AND_PRAGMATIC", "SEMANTIC & PRAGMATIC" -> BOTH
+            else -> BOTH
+        }
+    }
+}
+
+data class SynonymComparisonItem(
+    val synonymTerm: String,
+    val dimension: ContrastDimension,
+    val keyDifference: String,
+    val whenToUseTarget: String,
+    val whenToUseSynonym: String,
+    val targetMiniExample: String = "",
+    val synonymMiniExample: String = ""
+)
+
+sealed interface SynonymContrastUiState {
+    data object Instant : SynonymContrastUiState
+    data class Loading(
+        val statusText: String = "Analyzing semantic & pragmatic differences...",
+        val receivedChars: Int = 0
+    ) : SynonymContrastUiState
+    data class AiEnhanced(
+        val summaryTip: String,
+        val items: List<SynonymComparisonItem>
+    ) : SynonymContrastUiState
+    data class Error(val message: String) : SynonymContrastUiState
+}
+
 data class PhraseEntry(
     val id: String,
     val term: String,

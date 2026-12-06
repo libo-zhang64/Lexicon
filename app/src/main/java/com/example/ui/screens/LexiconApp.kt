@@ -138,6 +138,7 @@ private fun AuthenticatedLexiconShell(
 
     val lexiconState by lexiconViewModel.uiState.collectAsStateWithLifecycle()
     val extractorState by lexiconViewModel.textExtractorState.collectAsStateWithLifecycle()
+    val synonymContrasts by lexiconViewModel.synonymContrasts.collectAsStateWithLifecycle()
     val quizState by quizViewModel.uiState.collectAsStateWithLifecycle()
     val speakingItemId by pronunciationController.speakingItemId.collectAsStateWithLifecycle()
     val isSlowAudio by pronunciationController.isSlowSpeed.collectAsStateWithLifecycle()
@@ -194,12 +195,15 @@ private fun AuthenticatedLexiconShell(
             trackLabel = session.trackLabel,
             categoryFilter = session.category,
             phrases = session.phrases,
+            phrasesByNormalizedTerm = lexiconState.phrasesByNormalizedTerm,
+            synonymContrasts = synonymContrasts,
             progressMap = lexiconState.progressMap,
             speakingItemId = speakingItemId,
             isSlowAudio = isSlowAudio,
             onSpeak = { itemId, text -> pronunciationController.speak(itemId, text) },
             onToggleSpeed = { pronunciationController.toggleSpeed() },
             onToggleBookmark = { lexiconViewModel.toggleBookmark(it) },
+            onRequestAiSynonymContrast = { phrase, syns -> lexiconViewModel.requestAiSynonymContrast(phrase, syns) },
             onCompletePhrase = { lexiconViewModel.markLessonCompleted(it, showBanner = false) },
             onFinishSession = { lexiconViewModel.markSessionLessonsCompleted(it) },
             onLaunchTransferQuiz = { category, studiedIds ->
@@ -240,6 +244,9 @@ private fun AuthenticatedLexiconShell(
     if (detail != null) {
         PhraseDetailScreen(
             phrase = detail,
+            phrasesByNormalizedTerm = lexiconState.phrasesByNormalizedTerm,
+            synonymContrastState = synonymContrasts[detail.id]
+                ?: com.example.data.model.SynonymContrastUiState.Instant,
             progress = lexiconState.progressMap[detail.id],
             speakingItemId = speakingItemId,
             isSlowAudio = isSlowAudio,
@@ -250,6 +257,7 @@ private fun AuthenticatedLexiconShell(
             onSpeak = { itemId, text -> pronunciationController.speak(itemId, text) },
             onToggleSpeed = { pronunciationController.toggleSpeed() },
             onToggleBookmark = { lexiconViewModel.toggleBookmark(detail) },
+            onRequestAiSynonymContrast = { phrase, syns -> lexiconViewModel.requestAiSynonymContrast(phrase, syns) },
             onMarkLessonComplete = { lexiconViewModel.markLessonCompleted(detail) },
             onQuizThisPhrase = {
                 pronunciationController.stop()

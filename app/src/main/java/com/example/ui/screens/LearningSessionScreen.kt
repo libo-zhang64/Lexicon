@@ -59,10 +59,12 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.CategoryFilter
 import com.example.data.model.PhraseEntry
 import com.example.data.model.PhraseProgressDoc
+import com.example.data.model.SynonymContrastUiState
 import com.example.ui.components.AudioListenButton
 import com.example.ui.components.EditorialCard
 import com.example.ui.components.EditorialProgressBar
 import com.example.ui.components.EditorialTag
+import com.example.ui.components.SynonymContrastCard
 import com.example.ui.theme.PhoneticMonoFamily
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -71,12 +73,15 @@ fun LearningSessionScreen(
     trackLabel: String,
     categoryFilter: CategoryFilter,
     phrases: List<PhraseEntry>,
+    phrasesByNormalizedTerm: Map<String, PhraseEntry>,
+    synonymContrasts: Map<String, SynonymContrastUiState>,
     progressMap: Map<String, PhraseProgressDoc>,
     speakingItemId: String?,
     isSlowAudio: Boolean,
     onSpeak: (itemId: String, text: String) -> Unit,
     onToggleSpeed: () -> Unit,
     onToggleBookmark: (PhraseEntry) -> Unit,
+    onRequestAiSynonymContrast: (PhraseEntry, List<String>) -> Unit,
     onCompletePhrase: (PhraseEntry) -> Unit,
     onFinishSession: (List<PhraseEntry>) -> Unit,
     onLaunchTransferQuiz: (CategoryFilter, List<String>) -> Unit,
@@ -381,7 +386,19 @@ fun LearningSessionScreen(
                         }
                     }
 
-                    // Origin, Synonyms & Usage Notes Card
+                    // Synonym Semantic & Pragmatic Contrast Card (2 close synonyms)
+                    item(key = "synonym_contrast_${currentPhrase.id}") {
+                        SynonymContrastCard(
+                            phrase = currentPhrase,
+                            phrasesByNormalizedTerm = phrasesByNormalizedTerm,
+                            contrastState = synonymContrasts[currentPhrase.id] ?: SynonymContrastUiState.Instant,
+                            speakingItemId = speakingItemId,
+                            onSpeak = onSpeak,
+                            onRequestAiContrast = onRequestAiSynonymContrast
+                        )
+                    }
+
+                    // Origin, Antonyms & Usage Notes Card
                     item(key = "depth_${currentPhrase.id}") {
                         EditorialCard(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -411,13 +428,14 @@ fun LearningSessionScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
 
-                            if (currentPhrase.synonyms.isNotEmpty() || currentPhrase.antonyms.isNotEmpty()) {
+                            val extraSynonyms = currentPhrase.synonyms.drop(2)
+                            if (extraSynonyms.isNotEmpty() || currentPhrase.antonyms.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(14.dp))
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                 Spacer(modifier = Modifier.height(12.dp))
-                                if (currentPhrase.synonyms.isNotEmpty()) {
+                                if (extraSynonyms.isNotEmpty()) {
                                     Text(
-                                        text = "Close Synonyms",
+                                        text = "Also Related",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -426,7 +444,7 @@ fun LearningSessionScreen(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        currentPhrase.synonyms.forEach { syn ->
+                                        extraSynonyms.forEach { syn ->
                                             EditorialTag(
                                                 text = syn.term,
                                                 containerColor = MaterialTheme.colorScheme.tertiaryContainer,
@@ -436,7 +454,9 @@ fun LearningSessionScreen(
                                     }
                                 }
                                 if (currentPhrase.antonyms.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.height(10.dp))
+                                    if (extraSynonyms.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                    }
                                     Text(
                                         text = "Contrasts / Antonyms",
                                         style = MaterialTheme.typography.labelLarge,

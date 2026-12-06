@@ -416,4 +416,77 @@ class DomainUpgradesUnitTest {
             }
         }
     }
+
+    @Test
+    fun synonymContrastEngineProducesTwoSpecificSemanticOrPragmaticComparisons() {
+        val engine = com.example.domain.SynonymContrastEngine
+        val bannedFiller = listOf(
+            "closest everyday substitute",
+            "slightly different rhythm or tone",
+            "useful related alternative",
+            "close substitute in similar contexts"
+        )
+
+        val flagshipLookup = CuratedCatalog.entries.associateBy { engine.normalizeTermKey(it.term) }
+
+        // 1. All 40 flagship entries must produce 2 distinct, non-boilerplate comparisons
+        CuratedCatalog.entries.forEach { entry ->
+            val comparisons = engine.buildComparisons(entry, flagshipLookup)
+            assertEquals("Expected 2 synonym comparisons for '${entry.term}'", 2, comparisons.size)
+            assertNotEquals(
+                "Expected 2 distinct synonyms for '${entry.term}'",
+                comparisons[0].synonymTerm.lowercase(),
+                comparisons[1].synonymTerm.lowercase()
+            )
+            comparisons.forEach { item ->
+                assertTrue("keyDifference should be informative for ${entry.term} vs ${item.synonymTerm}", item.keyDifference.length >= 20)
+                assertTrue("whenToUseTarget should be non-blank", item.whenToUseTarget.isNotBlank())
+                assertTrue("whenToUseSynonym should be non-blank", item.whenToUseSynonym.isNotBlank())
+                val combined = "${item.keyDifference} ${item.whenToUseTarget} ${item.whenToUseSynonym}".lowercase()
+                bannedFiller.forEach { filler ->
+                    assertFalse("Found generic filler '$filler' in ${entry.term} vs ${item.synonymTerm}", combined.contains(filler))
+                }
+            }
+        }
+
+        // 2. Curated pair contrasts for GRE/workplace words distinguish semantic vs pragmatic dimensions
+        val ubiquitous = CuratedCatalog.entries.first().copy(
+            id = "gre_ubiquitous",
+            term = "ubiquitous",
+            category = PhraseCategory.GRE_VOCAB,
+            register = com.example.data.model.PhraseRegister.FORMAL,
+            definition = "Present, appearing, or found everywhere.",
+            synonyms = listOf(
+                com.example.data.model.SynonymNuance("omnipresent", ""),
+                com.example.data.model.SynonymNuance("pervasive", "")
+            )
+        )
+        val ubiqComparisons = engine.buildComparisons(ubiquitous, flagshipLookup)
+        assertEquals(2, ubiqComparisons.size)
+        assertEquals("omnipresent", ubiqComparisons[0].synonymTerm)
+        assertEquals("pervasive", ubiqComparisons[1].synonymTerm)
+        assertEquals(com.example.data.model.ContrastDimension.SEMANTIC, ubiqComparisons[1].dimension)
+
+        // 3. Cross-catalog lookup detects register + definition differences directly
+        val formalTarget = CuratedCatalog.entries.first().copy(
+            id = "gre_improvise_test",
+            term = "extemporize",
+            category = PhraseCategory.GRE_VOCAB,
+            register = com.example.data.model.PhraseRegister.FORMAL,
+            definition = "To speak or perform spontaneously without prior preparation.",
+            synonyms = listOf(
+                com.example.data.model.SynonymNuance("play it by ear", ""),
+                com.example.data.model.SynonymNuance("ad-lib", "")
+            )
+        )
+        val crossComparisons = engine.buildComparisons(formalTarget, flagshipLookup)
+        assertEquals(2, crossComparisons.size)
+        assertEquals(com.example.data.model.ContrastDimension.BOTH, crossComparisons[0].dimension)
+        assertTrue(
+            "Expected cross-catalog register contrast between Formal and Conversational",
+            crossComparisons[0].keyDifference.lowercase().contains("formal") &&
+                crossComparisons[0].keyDifference.lowercase().contains("conversational")
+        )
+    }
 }
+

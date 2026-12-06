@@ -53,17 +53,21 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.example.data.model.PhraseEntry
 import com.example.data.model.PhraseProgressDoc
+import com.example.data.model.SynonymContrastUiState
 import com.example.ui.components.AudioListenButton
 import com.example.ui.components.EditorialCard
 import com.example.ui.components.EditorialSectionHeader
 import com.example.ui.components.EditorialTag
 import com.example.ui.components.MasteryBadge
+import com.example.ui.components.SynonymContrastCard
 import com.example.ui.theme.PhoneticMonoFamily
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PhraseDetailScreen(
     phrase: PhraseEntry,
+    phrasesByNormalizedTerm: Map<String, PhraseEntry>,
+    synonymContrastState: SynonymContrastUiState,
     progress: PhraseProgressDoc?,
     speakingItemId: String?,
     isSlowAudio: Boolean,
@@ -71,6 +75,7 @@ fun PhraseDetailScreen(
     onSpeak: (itemId: String, text: String) -> Unit,
     onToggleSpeed: () -> Unit,
     onToggleBookmark: () -> Unit,
+    onRequestAiSynonymContrast: (PhraseEntry, List<String>) -> Unit,
     onMarkLessonComplete: () -> Unit,
     onQuizThisPhrase: () -> Unit
 ) {
@@ -348,39 +353,16 @@ fun PhraseDetailScreen(
                     }
                 }
 
-                // Synonyms & Nuance Contrasts
-                if (phrase.synonyms.isNotEmpty()) {
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            EditorialSectionHeader(
-                                eyebrow = "Precision",
-                                title = "Synonyms & Nuance Contrast"
-                            )
-                            EditorialCard {
-                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    phrase.synonyms.forEachIndexed { idx, syn ->
-                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text(
-                                                text = syn.term,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                            if (syn.nuanceDifference.isNotBlank()) {
-                                                Text(
-                                                    text = syn.nuanceDifference,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        }
-                                        if (idx < phrase.synonyms.lastIndex) {
-                                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                // Synonyms & Semantic/Pragmatic Contrast
+                item {
+                    SynonymContrastCard(
+                        phrase = phrase,
+                        phrasesByNormalizedTerm = phrasesByNormalizedTerm,
+                        contrastState = synonymContrastState,
+                        speakingItemId = speakingItemId,
+                        onSpeak = onSpeak,
+                        onRequestAiContrast = onRequestAiSynonymContrast
+                    )
                 }
 
                 // Antonyms

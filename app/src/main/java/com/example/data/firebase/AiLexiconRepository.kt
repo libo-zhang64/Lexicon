@@ -4,6 +4,7 @@ import android.util.Log
 import com.example.data.catalog.NaturalDialogueSynthesizer
 import com.example.data.model.CategoryFilter
 import com.example.data.model.CefrLevel
+import com.example.data.model.ContrastDimension
 import com.example.data.model.DialogueTurn
 import com.example.data.model.ExtractedVocabItem
 import com.example.data.model.PhraseCategory
@@ -12,10 +13,12 @@ import com.example.data.model.PhraseRegister
 import com.example.data.model.PhraseSource
 import com.example.data.model.QuizQuestion
 import com.example.data.model.QuizQuestionType
+import com.example.data.model.SynonymComparisonItem
 import com.example.data.model.SynonymNuance
 import com.example.data.model.TextExtractionFocus
 import com.example.data.model.TextExtractionResult
 import com.example.data.model.sanitizePhraseId
+import com.example.domain.SynonymContrastEngine
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -57,10 +60,10 @@ class AiLexiconRepository {
                 items = Schema.obj(
                     properties = mapOf(
                         "term" to Schema.string("Near-synonym"),
-                        "diff" to Schema.string("Brief tone contrast")
+                        "diff" to Schema.string("1 concise sentence explaining semantic or pragmatic difference from target")
                     )
                 ),
-                description = "2 near-synonyms"
+                description = "2 near-synonyms with clear semantic or pragmatic differences"
             ),
             "antonyms" to Schema.array(items = Schema.string(), description = "2 antonyms"),
             "usageNotes" to Schema.array(items = Schema.string(), description = "2 concise usage notes")
@@ -118,6 +121,26 @@ class AiLexiconRepository {
         )
     )
 
+    private val synonymContrastSchema = Schema.obj(
+        properties = mapOf(
+            "summaryTip" to Schema.string("1 short rule of thumb for picking between the target and its 2 synonyms"),
+            "comparisons" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "synonymTerm" to Schema.string("Exact synonym being compared"),
+                        "dimension" to Schema.enumeration(listOf("SEMANTIC", "PRAGMATIC", "BOTH")),
+                        "keyDifference" to Schema.string("1-2 crisp sentences explaining the exact semantic (meaning/scope/intensity/connotation) or pragmatic (register/tone/audience/context) difference"),
+                        "whenToUseTarget" to Schema.string("Short actionable guidance on when to pick the target expression"),
+                        "whenToUseSynonym" to Schema.string("Short actionable guidance on when to pick this synonym instead"),
+                        "targetMiniExample" to Schema.string("1 short natural US example using the target in the exact sense"),
+                        "synonymMiniExample" to Schema.string("1 short natural US example where this synonym fits better")
+                    )
+                ),
+                description = "Exactly 2 synonym comparisons"
+            )
+        )
+    )
+
     private val phraseConfig = generationConfig {
         temperature = 0.55f
         maxOutputTokens = 4096
@@ -139,6 +162,13 @@ class AiLexiconRepository {
         responseSchema = extractionSchema
     }
 
+    private val synonymContrastConfig = generationConfig {
+        temperature = 0.45f
+        maxOutputTokens = 2048
+        responseMimeType = "application/json"
+        responseSchema = synonymContrastSchema
+    }
+
     // Primary models (Gemini 3.8 Flash)
     private val phraseModel by lazy {
         Firebase.ai.generativeModel(modelName = PRIMARY_MODEL_NAME, generationConfig = phraseConfig)
@@ -148,6 +178,9 @@ class AiLexiconRepository {
     }
     private val extractionModel by lazy {
         Firebase.ai.generativeModel(modelName = PRIMARY_MODEL_NAME, generationConfig = extractionConfig)
+    }
+    private val synonymContrastModel by lazy {
+        Firebase.ai.generativeModel(modelName = PRIMARY_MODEL_NAME, generationConfig = synonymContrastConfig)
     }
 
     // High-throughput automatic failover models (Gemini 3.5 Flash-Lite) used when 3.8 Flash hits 503 high demand or stalls
@@ -159,6 +192,9 @@ class AiLexiconRepository {
     }
     private val extractionFallbackModel by lazy {
         Firebase.ai.generativeModel(modelName = FALLBACK_MODEL_NAME, generationConfig = extractionConfig)
+    }
+    private val synonymContrastFallbackModel by lazy {
+        Firebase.ai.generativeModel(modelName = FALLBACK_MODEL_NAME, generationConfig = synonymContrastConfig)
     }
 
     private suspend fun streamOnce(
@@ -638,6 +674,7 @@ class AiLexiconRepository {
                         rawDialogue
                     }
 
+                    val register = PhraseRegister.fromRaw(obj.optString("register"))
                     val synonyms = obj.optString("synonymsCsv", "")
                         .split(",")
                         .map { it.trim() }
@@ -646,12 +683,18 @@ class AiLexiconRepository {
                         .mapIndexed { idx, s ->
                             SynonymNuance(
                                 term = s,
-                                nuanceDifference = if (idx == 0) "Close substitute in similar contexts." else "Alternative phrasing with slightly different tone."
+                                nuanceDifference = SynonymContrastEngine.summarizeCatalogNuance(
+                                    term = term,
+                                    category = itemCategory,
+                                    register = register,
+                                    definition = itemDefinition,
+                                    synonymTerm = s,
+                                    index = idx
+                                )
                             )
                         }
                     val antonym = obj.optString("antonym", "").trim()
                     val antonyms = if (antonym.isNotEmpty()) listOf(antonym) else emptyList()
-                    val register = PhraseRegister.fromRaw(obj.optString("register"))
                     val upgradeReason = obj.optString("upgradeReason", "").trim()
                     val nuance = obj.optString("nuanceSummary", "").trim()
 
@@ -708,4 +751,105 @@ class AiLexiconRepository {
             Result.failure(friendlyAiError(e, "Could not analyze the text right now."))
         }
     }
+
+    /**
+     * Generates a focused, sense-locked semantic & pragmatic contrast comparing
+     * the phrase being studied against two of its close synonyms, including crisp
+     * application rules and natural side-by-side American English mini-examples.
+     */
+    suspend fun generateSynonymContrast(
+        phrase: PhraseEntry,
+        synonymTerms: List<String>,
+        onProgress: (status: String, charsReceived: Int) -> Unit = { _, _ -> }
+    ): Result<Pair<String, List<SynonymComparisonItem>>> {
+        val targetSynonyms = synonymTerms
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
+            .take(2)
+        return try {
+            val synClause = if (targetSynonyms.size >= 2) {
+                "Compare \"${phrase.term}\" against these EXACT 2 synonyms: \"${targetSynonyms[0]}\" and \"${targetSynonyms[1]}\"."
+            } else if (targetSynonyms.size == 1) {
+                "Compare \"${phrase.term}\" against \"${targetSynonyms[0]}\" AND one more close everyday American synonym you choose."
+            } else {
+                "Choose 2 close American English synonyms of \"${phrase.term}\" and compare them."
+            }
+
+            val prompt = """
+                You are an expert American English linguist teaching an advanced learner how to apply "${phrase.term}" vs. 2 synonyms properly.
+                Target expression: "${phrase.term}" (${phrase.category.label}, ${phrase.register.label} register)
+                Exact meaning being learned: ${phrase.definition}
+                $synClause
+                Rules:
+                - STRICT SENSE LOCK: Focus strictly on the exact meaning above (never a different dictionary sense of a polysemous word).
+                - Classify each contrast accurately as SEMANTIC (meaning scope, intensity, connotation, collocation), PRAGMATIC (register, formality, social tone, audience, workplace vs casual), or BOTH.
+                - Make keyDifference concrete, practical, and free of vague filler.
+                - Make whenToUseTarget and whenToUseSynonym concise 1-line rules so the learner knows immediately which word to pick.
+                - Write short, authentic American English mini-examples (no meta-language about words).
+            """.trimIndent()
+
+            onProgress("Comparing semantic & pragmatic nuances...", 0)
+            val rawJson = streamJsonPayloadWithFailover(
+                primaryModel = synonymContrastModel,
+                fallbackModel = synonymContrastFallbackModel,
+                prompt = prompt,
+                onFailoverNotice = { status -> onProgress(status, 0) }
+            ) { chars ->
+                val stage = when {
+                    chars < 180 -> "Analyzing meaning & register shifts..."
+                    chars < 500 -> "Writing application rules..."
+                    else -> "Adding side-by-side examples..."
+                }
+                onProgress(stage, chars)
+            }
+            if (rawJson.isBlank()) {
+                return Result.failure(IllegalStateException("AI returned an empty comparison. Please try again."))
+            }
+
+            val root = JSONObject(rawJson)
+            val summaryTip = root.optString("summaryTip", "").trim()
+            val arr = root.optJSONArray("comparisons")
+                ?: return Result.failure(IllegalStateException("Comparison response was incomplete. Please retry."))
+
+            val items = buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val synTerm = obj.optString("synonymTerm", "").trim()
+                    val keyDiff = obj.optString("keyDifference", "").trim()
+                    val useTarget = obj.optString("whenToUseTarget", "").trim()
+                    val useSyn = obj.optString("whenToUseSynonym", "").trim()
+                    if (synTerm.isEmpty() || keyDiff.isEmpty()) continue
+                    add(
+                        SynonymComparisonItem(
+                            synonymTerm = synTerm,
+                            dimension = ContrastDimension.fromRaw(obj.optString("dimension")),
+                            keyDifference = keyDiff,
+                            whenToUseTarget = useTarget.ifBlank { "Use when matching the exact tone and nuance of '${phrase.term}'." },
+                            whenToUseSynonym = useSyn.ifBlank { "Use when '$synTerm' fits your audience or emphasis better." },
+                            targetMiniExample = obj.optString("targetMiniExample", "").trim(),
+                            synonymMiniExample = obj.optString("synonymMiniExample", "").trim()
+                        )
+                    )
+                }
+            }.take(2)
+
+            if (items.isEmpty()) {
+                Result.failure(IllegalStateException("Could not build synonym comparisons. Please retry."))
+            } else {
+                Result.success(summaryTip to items)
+            }
+        } catch (e: CancellationException) {
+            if (e is TimeoutCancellationException) {
+                Log.e(TAG, "AI synonym contrast timed out", e)
+                Result.failure(friendlyAiError(e, "Synonym comparison timed out."))
+            } else {
+                throw e
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "AI synonym contrast failed", e)
+            Result.failure(friendlyAiError(e, "Could not generate AI synonym comparison right now."))
+        }
+    }
 }
+

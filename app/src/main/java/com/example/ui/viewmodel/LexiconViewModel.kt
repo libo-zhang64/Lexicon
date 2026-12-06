@@ -17,6 +17,7 @@ import com.example.data.model.PhraseEntry
 import com.example.data.model.PhraseProgressDoc
 import com.example.data.model.QuizSessionDoc
 import com.example.data.model.RecallRating
+import com.example.data.model.SynonymContrastUiState
 import com.example.data.model.TextExtractionFocus
 import com.example.data.model.TextExtractionResult
 import com.example.data.model.UserProfileDoc
@@ -24,6 +25,7 @@ import com.example.domain.AdaptivePathEngine
 import com.example.domain.EbbinghausDashboard
 import com.example.domain.EbbinghausScheduler
 import com.example.domain.LearningPathInsights
+import com.example.domain.SynonymContrastEngine
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -83,6 +85,7 @@ data class LexiconUiState(
     val syncError: String? = null,
     val profile: UserProfileDoc = UserProfileDoc(),
     val allPhrases: List<PhraseEntry> = CuratedCatalog.entries,
+    val phrasesByNormalizedTerm: Map<String, PhraseEntry> = emptyMap(),
     val customPhrases: List<PhraseEntry> = emptyList(),
     val dailySpotlight: DailySpotlightEntry = DailySpotlightCatalog.spotlightForOffset(0),
     val spotlightOffset: Int = 0,
@@ -153,6 +156,8 @@ class LexiconViewModel(
     private val _spotlightOffset = MutableStateFlow(0)
     private val _textExtractorState = MutableStateFlow(TextExtractorUiState())
     val textExtractorState: StateFlow<TextExtractorUiState> = _textExtractorState.asStateFlow()
+    private val _synonymContrasts = MutableStateFlow<Map<String, SynonymContrastUiState>>(emptyMap())
+    val synonymContrasts: StateFlow<Map<String, SynonymContrastUiState>> = _synonymContrasts.asStateFlow()
 
     private val profileFlow = firestoreRepo.observeUserProfile()
         .wrapSyncErrors("profile")
@@ -197,6 +202,13 @@ class LexiconViewModel(
 
         val customIds = custom.map { it.id }.toSet()
         val mergedPhrases = custom + curatedCatalog.filterNot { it.id in customIds }
+        val normalizedLookup = HashMap<String, PhraseEntry>(mergedPhrases.size)
+        for (entry in mergedPhrases) {
+            val key = SynonymContrastEngine.normalizeTermKey(entry.term)
+            if (key.isNotEmpty() && key !in normalizedLookup) {
+                normalizedLookup[key] = entry
+            }
+        }
         val insights = AdaptivePathEngine.computeInsights(
             allPhrases = mergedPhrases,
             goals = goals,
@@ -211,6 +223,7 @@ class LexiconViewModel(
             syncError = firstError,
             profile = profile,
             allPhrases = mergedPhrases,
+            phrasesByNormalizedTerm = normalizedLookup,
             customPhrases = custom,
             progressMap = progress,
             goals = goals,
@@ -239,6 +252,7 @@ class LexiconViewModel(
             syncError = synced.syncError,
             profile = synced.profile,
             allPhrases = synced.allPhrases,
+            phrasesByNormalizedTerm = synced.phrasesByNormalizedTerm,
             customPhrases = synced.customPhrases,
             dailySpotlight = DailySpotlightCatalog.spotlightForOffset(controls.spotlightOffset),
             spotlightOffset = controls.spotlightOffset,
@@ -417,6 +431,34 @@ class LexiconViewModel(
 
     fun clearAiLookup() {
         _aiLookupState.value = AiLookupState.Idle
+    }
+
+    fun requestAiSynonymContrast(phrase: PhraseEntry, synonymTerms: List<String>) {
+        val currentState = _synonymContrasts.value[phrase.id]
+        if (currentState is SynonymContrastUiState.Loading) return
+
+        viewModelScope.launch {
+            _synonymContrasts.update { map ->
+                map + (phrase.id to SynonymContrastUiState.Loading())
+            }
+            aiRepo.generateSynonymContrast(phrase, synonymTerms) { statusText, chars ->
+                _synonymContrasts.update { map ->
+                    map + (phrase.id to SynonymContrastUiState.Loading(statusText, chars))
+                }
+            }
+                .onSuccess { (summaryTip, items) ->
+                    _synonymContrasts.update { map ->
+                        map + (phrase.id to SynonymContrastUiState.AiEnhanced(summaryTip, items))
+                    }
+                }
+                .onFailure { err ->
+                    _synonymContrasts.update { map ->
+                        map + (phrase.id to SynonymContrastUiState.Error(
+                            err.localizedMessage ?: "Could not load AI synonym breakdown."
+                        ))
+                    }
+                }
+        }
     }
 
     fun saveAiPhraseToLexicon(entry: PhraseEntry) {
@@ -631,6 +673,7 @@ class LexiconViewModel(
         val syncError: String?,
         val profile: UserProfileDoc,
         val allPhrases: List<PhraseEntry>,
+        val phrasesByNormalizedTerm: Map<String, PhraseEntry>,
         val customPhrases: List<PhraseEntry>,
         val progressMap: Map<String, PhraseProgressDoc>,
         val goals: List<LearningGoalDoc>,
